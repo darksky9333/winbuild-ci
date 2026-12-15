@@ -33,11 +33,12 @@ on:
         required: false
         default: '0'
       probe_provider:
-        description: 'which provider the probe asks: nvidia, or opencode for OpenCode Zen.'
+        description: 'which provider the probe asks: nvidia, opencode for OpenCode Zen, or openrouter for its :free models.'
         type: choice
         options:
           - nvidia
           - opencode
+          - openrouter
         default: nvidia
       probe_mode:
         description: 'list: read the provider''s model list and spend nothing. turns: run one agentic turn per candidate.'
@@ -65,6 +66,9 @@ jobs:
       # OpenCode Zen, over its OpenAI-compatible surface. Written into this repository's secrets from
       # the vault straight into GitHub's own form, so the value never entered a log or a file.
       OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+      # OpenRouter, for the :free model ids. Same route into this repository's secrets as the key
+      # above: GitHub's own form, the value straight from the vault, never a log or a file.
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
     steps:
       # Read-only deploy key: one repository, pull only. Never write access, never the account token.
       - name: Checkout the packaging fork with the deploy key
