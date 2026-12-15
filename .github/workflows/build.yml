@@ -32,6 +32,20 @@ on:
         type: string
         required: false
         default: '0'
+      probe_provider:
+        description: 'which provider the probe asks: nvidia, or opencode for OpenCode Zen.'
+        type: choice
+        options:
+          - nvidia
+          - opencode
+        default: nvidia
+      probe_mode:
+        description: 'list: read the provider''s model list and spend nothing. turns: run one agentic turn per candidate.'
+        type: choice
+        options:
+          - list
+          - turns
+        default: turns
   push:
     branches: [main]
 
@@ -46,6 +60,11 @@ jobs:
       # Passed through to the build, which probes that many models with one agentic turn each and
       # stops. Empty on a push, so a push never spends a model key on a probe.
       PROBE_MODELS: ${{ inputs.probe }}
+      PROBE_PROVIDER: ${{ inputs.probe_provider }}
+      PROBE_MODE: ${{ inputs.probe_mode }}
+      # OpenCode Zen, over its OpenAI-compatible surface. Written into this repository's secrets from
+      # the vault straight into GitHub's own form, so the value never entered a log or a file.
+      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
     steps:
       # Read-only deploy key: one repository, pull only. Never write access, never the account token.
       - name: Checkout the packaging fork with the deploy key
