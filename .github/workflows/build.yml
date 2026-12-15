@@ -76,6 +76,10 @@ jobs:
         working-directory: src
         env:
           BUILD_ONLY: ${{ inputs.mode == 'build_only' && 'true' || inputs.mode == 'capture' && 'capture' || 'false' }}
+          # A repository secret is not an environment variable until a workflow names it. Without this
+          # line the run stops at "neither NVIDIA_API_KEY nor OPENROUTER_API_KEY is set for this step"
+          # even though the secret exists, which is exactly what run #5 proved.
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
         run: pwsh -ExecutionPolicy Bypass -File windows-portable\build-on-windows.ps1
 
       - name: Layer unit tests
