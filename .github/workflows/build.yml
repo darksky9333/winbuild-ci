@@ -19,10 +19,14 @@ concurrency:
 on:
   workflow_dispatch:
     inputs:
-      build_only:
-        description: 'Stop after the renderer build and the layer unit tests. No model, no turn, no API keys.'
-        type: boolean
-        default: true
+      mode:
+        description: 'build_only: renderer build + layer unit tests. capture: assemble, launch the real app, photograph the header row. full: the whole path with one real turn. Only full needs a model key.'
+        type: choice
+        options:
+          - build_only
+          - capture
+          - full
+        default: build_only
   push:
     branches: [main]
 
@@ -71,11 +75,11 @@ jobs:
         shell: pwsh
         working-directory: src
         env:
-          BUILD_ONLY: ${{ inputs.build_only && 'true' || 'false' }}
+          BUILD_ONLY: ${{ inputs.mode == 'build_only' && 'true' || inputs.mode == 'capture' && 'capture' || 'false' }}
         run: pwsh -ExecutionPolicy Bypass -File windows-portable\build-on-windows.ps1
 
       - name: Layer unit tests
-        if: ${{ inputs.build_only }}
+        if: ${{ inputs.mode == 'build_only' }}
         shell: pwsh
         working-directory: src
         run: pnpm --dir apps/desktop exec vitest run src/shell/run-card src/shell/acp
