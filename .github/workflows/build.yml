@@ -60,7 +60,16 @@ jobs:
         run: |
           git clone --filter=blob:none --no-checkout $env:UPSTREAM src
           git -C src checkout $env:PINNED_COMMIT
-          git -C src rev-parse HEAD
+          Write-Host ('upstream pin: ' + (git -C src rev-parse HEAD))
+
+      # The commit under test, printed in the log by the job that runs it: the fork's HEAD is what the
+      # build stages, and a run that cannot name it cannot be paired with the code it claims to prove.
+      - name: Name the commit under test
+        shell: pwsh
+        run: |
+          Write-Host ('fork HEAD: ' + (git rev-parse HEAD))
+          Write-Host ('fork origin: ' + (git config --get remote.origin.url))
+          Write-Host ('run: ' + $env:GITHUB_RUN_ID + ' attempt ' + $env:GITHUB_RUN_ATTEMPT)
 
       - name: Stage the packaging fork into the tree
         shell: pwsh
@@ -82,8 +91,25 @@ jobs:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
         run: pwsh -ExecutionPolicy Bypass -File windows-portable\build-on-windows.ps1
 
+      # The checks run in every mode, not only build_only: a run that makes the turn has to be able to
+      # show the layer's own checks passing beside it, or the two proofs can never be seen together.
       - name: Layer unit tests
-        if: ${{ inputs.mode == 'build_only' }}
+        if: ${{ !cancelled() }}
         shell: pwsh
         working-directory: src
         run: pnpm --dir apps/desktop exec vitest run src/shell/run-card src/shell/acp
+
+      # What the run produced, kept: the pictures, the assertion record and the logs. A picture that
+      # only exists inside a finished runner is not evidence anyone can check.
+      - name: Upload the run's record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: run-record-${{ github.run_id }}
+          path: |
+            src/build/*.png
+            src/build/assertions.json
+            src/build/*.log
+            src/build/*.txt
+          if-no-files-found: warn
+          retention-days: 14
