@@ -26,6 +26,7 @@ on:
           - build_only
           - capture
           - full
+          - coder
         default: build_only
       probe:
         description: 'number of models the model probe tests, one agentic turn each (0 = off). Needs mode: capture or full.'
@@ -40,6 +41,8 @@ on:
           - opencode
           - openrouter
         default: nvidia
+      coder_model: 'the model id the OpenCode CLI runs, provider/model, e.g. opencode/deepseek-v4.1-flash-free.'
+      coder_milestone: 'the milestone the coder is given, matching windows-portable/coder-briefs/<name>.md.'
       probe_mode:
         description: 'list: read the provider''s model list and spend nothing. turns: run one agentic turn per candidate.'
         type: choice
@@ -69,6 +72,11 @@ jobs:
       # OpenRouter, for the :free model ids. Same route into this repository's secrets as the key
       # above: GitHub's own form, the value straight from the vault, never a log or a file.
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      # The coder route is their client, so these reach the step that drives it. Empty on every other
+      # mode, and the step that uses them only runs when mode is coder.
+      CODER_MODEL: ${{ inputs.coder_model }}
+      CODER_MILESTONE: ${{ inputs.coder_milestone }}
+      CODER_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
     steps:
       # Read-only deploy key: one repository, pull only. Never write access, never the account token.
       - name: Checkout the packaging fork with the deploy key
@@ -111,7 +119,30 @@ jobs:
           New-Item -ItemType Directory -Force -Path src\docs | Out-Null
           Copy-Item -Force docs\review-contract.md src\docs\review-contract.md
 
+      # The coder route: their CLI, one milestone brief, the checkout to edit. It needs no build, so
+      # it runs before one, and what it produces is a patch rather than a claim that the milestone
+      # passed. The checks run on a later run that builds the patched tree.
+      - name: Install the OpenCode CLI
+        if: ${{ inputs.mode == 'coder' }}
+        shell: pwsh
+        run: npm install --global @opencode/cli; opencode --version
+
+      - name: Build the milestone with the OpenCode CLI
+        if: ${{ inputs.mode == 'coder' }}
+        shell: pwsh
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          $brief = 'windows-portable\coder-briefs\' + $env:CODER_MILESTONE + '.md'
+          if (-not (Test-Path $brief)) { throw "no brief at $brief" }
+          python windows-portable\opencode-coder.py . $brief $env:CODER_MODEL ('build\coder-' + $env:CODER_MILESTONE + '.patch')
+          $code = $LASTEXITCODE
+          Write-Host ('coder exit: ' + $code)
+          if ($code -ne 0) { throw "the coder produced no patch (exit $code)" }
+
       - name: Build, assemble, one real turn, launch
+        if: ${{ inputs.mode != 'coder' }}
         shell: pwsh
         working-directory: src
         env:
@@ -125,7 +156,7 @@ jobs:
       # The checks run in every mode, not only build_only: a run that makes the turn has to be able to
       # show the layer's own checks passing beside it, or the two proofs can never be seen together.
       - name: Layer unit tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && inputs.mode != 'coder' }}
         shell: pwsh
         working-directory: src
         run: pnpm --dir apps/desktop exec vitest run src/shell/run-card src/shell/acp
@@ -138,6 +169,7 @@ jobs:
         with:
           name: run-record-${{ github.run_id }}
           path: |
+            build/coder-*.patch
             src/build/*.png
             src/build/assertions.json
             src/build/*.log
