@@ -41,8 +41,16 @@ on:
           - opencode
           - openrouter
         default: nvidia
-      coder_model: 'the model id the OpenCode CLI runs, provider/model, e.g. opencode/deepseek-v4.1-flash-free.'
-      coder_milestone: 'the milestone the coder is given, matching windows-portable/coder-briefs/<name>.md.'
+      coder_model:
+        description: 'the model id the OpenCode CLI runs, provider/model, e.g. opencode/deepseek-v4.1-flash-free.'
+        type: string
+        required: false
+        default: 'opencode/deepseek-v4.1-flash-free'
+      coder_milestone:
+        description: 'the milestone the coder is given, matching windows-portable/coder-briefs/<name>.md.'
+        type: string
+        required: false
+        default: 'B2'
       probe_mode:
         description: 'list: read the provider''s model list and spend nothing. turns: run one agentic turn per candidate.'
         type: choice
