@@ -1,0 +1,81 @@
+# A build-only mirror runner: the public side of the private packaging fork.
+#
+# Why this exists: GitHub Actions on a private repository draws on the account's included compute
+# usage, which is spent (see docs/progress.md, 2026-12-15). Standard runners on a PUBLIC repository
+# are free and do not draw on it. So the build runs here and the code stays where it is: this job
+# checks out the private fork with a read-only, single-repository deploy key and never pushes.
+#
+# What this repository may contain: nothing but this workflow. No product name, no description, no
+# topics, no source. Anyone can read this file; nobody but the owner can push to it.
+name: build
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_only:
+        description: 'Stop after the renderer build and the layer unit tests. No model, no turn, no API keys.'
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      UPSTREAM: https://github.com/NousResearch/hermes-agent.git
+      PINNED_COMMIT: df4f9c5101ab6a7368e185cbc84e8112023cc1e0
+      CONTROL_MODE: ours
+    steps:
+      # Read-only deploy key: one repository, pull only. Never write access, never the account token.
+      - name: Checkout the packaging fork with the deploy key
+        uses: actions/checkout@v4
+        with:
+          repository: darksky9333/hermes-windows-portable
+          ref: main
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+
+      - name: pnpm 12.15.0
+        shell: pwsh
+        run: npm i -g pnpm@12.15.0; pnpm --version
+
+      - name: Fetch upstream at the pinned commit
+        shell: pwsh
+        run: |
+          git clone --filter=blob:none --no-checkout $env:UPSTREAM src
+          git -C src checkout $env:PINNED_COMMIT
+          git -C src rev-parse HEAD
+
+      - name: Stage the packaging fork into the tree
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse -Force windows-portable src\windows-portable
+          New-Item -ItemType Directory -Force -Path src\.github\workflows | Out-Null
+          Copy-Item -Force .github\workflows\build.yml src\.github\workflows\build.yml
+          New-Item -ItemType Directory -Force -Path src\docs | Out-Null
+          Copy-Item -Force docs\review-contract.md src\docs\review-contract.md
+
+      - name: Build, assemble, one real turn, launch
+        shell: pwsh
+        working-directory: src
+        env:
+          BUILD_ONLY: ${{ inputs.build_only && 'true' || 'false' }}
+        run: pwsh -ExecutionPolicy Bypass -File windows-portable\build-on-windows.ps1
+
+      - name: Layer unit tests
+        if: ${{ inputs.build_only }}
+        shell: pwsh
+        working-directory: src
+        run: pnpm --dir apps/desktop exec vitest run src/shell/run-card src/shell/acp
