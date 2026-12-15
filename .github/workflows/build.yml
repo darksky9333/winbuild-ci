@@ -63,7 +63,7 @@ jobs:
         run: |
           Copy-Item -Recurse -Force windows-portable src\windows-portable
           New-Item -ItemType Directory -Force -Path src\.github\workflows | Out-Null
-          Copy-Item -Force .github\workflows\build.yml src\.github\workflows\build.yml
+          Copy-Item -Force .github\workflows\portable-windows.yml src\.github\workflows\portable-windows.yml
           New-Item -ItemType Directory -Force -Path src\docs | Out-Null
           Copy-Item -Force docs\review-contract.md src\docs\review-contract.md
 
