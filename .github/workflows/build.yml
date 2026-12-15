@@ -27,6 +27,11 @@ on:
           - capture
           - full
         default: build_only
+      probe:
+        description: 'number of models the model probe tests, one agentic turn each (0 = off). Needs mode: capture or full.'
+        type: string
+        required: false
+        default: '0'
   push:
     branches: [main]
 
@@ -38,6 +43,9 @@ jobs:
       UPSTREAM: https://github.com/NousResearch/hermes-agent.git
       PINNED_COMMIT: df4f9c5101ab6a7368e185cbc84e8112023cc1e0
       CONTROL_MODE: ours
+      # Passed through to the build, which probes that many models with one agentic turn each and
+      # stops. Empty on a push, so a push never spends a model key on a probe.
+      PROBE_MODELS: ${{ inputs.probe }}
     steps:
       # Read-only deploy key: one repository, pull only. Never write access, never the account token.
       - name: Checkout the packaging fork with the deploy key
