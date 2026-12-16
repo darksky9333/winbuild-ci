@@ -38,12 +38,6 @@ jobs:
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
       ARM: ${{ inputs.arm }}
       KIT_PATH: ${{ inputs.kit_path }}
-      # A home of its own for this run, so "no skills installed" is a fact about the machine and not a
-      # claim about what happened to be there.
-      HOME: ${{ runner.temp }}/home
-      XDG_CONFIG_HOME: ${{ runner.temp }}/home/.config
-      XDG_DATA_HOME: ${{ runner.temp }}/home/.local/share
-      OUT: ${{ runner.temp }}/experiment
       # The packed kit, pinned: the size and the sha256 of the zip, not of the base64 text.
       KIT_BYTES: '18979'
       KIT_SHA256: '7dbd9f90dac79d2181c3337b6b5dca6e85ba6b734d4bbe8681a369a5c01b5bb1'
@@ -75,6 +69,17 @@ jobs:
 
       - name: Install the agent harness
         run: npm i -g opencode-ai@1.19.6
+
+      # A home of its own for this run, so "no skills installed" is a fact about the machine and not a
+      # claim about what happened to be there. Set here rather than at job level: runner.temp is not a
+      # context a job-level env may read, and the first version of this workflow failed at startup on
+      # exactly that, which is a workflow that never ran a single step.
+      - name: A home of its own
+        run: |
+          echo "HOME=$RUNNER_TEMP/home" >> "$GITHUB_ENV"
+          echo "XDG_CONFIG_HOME=$RUNNER_TEMP/home/.config" >> "$GITHUB_ENV"
+          echo "XDG_DATA_HOME=$RUNNER_TEMP/home/.local/share" >> "$GITHUB_ENV"
+          echo "OUT=$RUNNER_TEMP/experiment" >> "$GITHUB_ENV"
 
       - name: Prove the home is empty of skills before the build
         run: |
