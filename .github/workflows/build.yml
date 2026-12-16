@@ -40,6 +40,21 @@ on:
         type: string
         required: false
         default: ''
+      judge_provider:
+        description: 'full/capture only: which provider the judge call goes through, never the turn provider by default. His rule: use a different model as judge than the one that builds, so the judge is not the same failure point as the builder.'
+        type: string
+        required: false
+        default: ''
+      judge_model:
+        description: 'full/capture only: the model id the judge call runs. Empty leaves the host default, which is the turn model.'
+        type: string
+        required: false
+        default: ''
+      judge_timeout:
+        description: 'full/capture only: seconds the judge call is given, separate from the turn. Empty leaves the host budget.'
+        type: string
+        required: false
+        default: ''
       ask_variant:
         description: 'full only: which page the one real turn is asked to build. no-button asks for the same criterion against a page with no button, which is the case where the verdict has to stay Not verified.'
         type: choice
@@ -321,6 +336,11 @@ jobs:
           HERMES_TEST_MODEL: ${{ inputs.turn_model }}
           HERMES_NVIDIA_MODEL: ${{ inputs.turn_model }}
           HERMES_TURN_PROVIDER: ${{ inputs.turn_provider }}
+          # The judge's own provider, model and budget. A judge that inherits the turn's model is the
+          # same failure point as the builder, which is the thing his rule rules out.
+          HERMES_JUDGE_PROVIDER: ${{ inputs.judge_provider }}
+          HERMES_JUDGE_MODEL: ${{ inputs.judge_model }}
+          HERMES_JUDGE_TIMEOUT_SECONDS: ${{ inputs.judge_timeout }}
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: pwsh -ExecutionPolicy Bypass -File windows-portable\build-on-windows.ps1
 
