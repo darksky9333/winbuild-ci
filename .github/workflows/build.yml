@@ -30,6 +30,11 @@ on:
           - coder
           - judge_artifact
         default: build_only
+      turn_model:
+        description: 'full/capture only: the model id the one real turn runs, overriding the build default. Empty keeps the default. The provider and the model are printed in the run log on every run, so a turn that calls no tool is attributable to a model rather than to the app.'
+        type: string
+        required: false
+        default: ''
       ask_variant:
         description: 'full only: which page the one real turn is asked to build. no-button asks for the same criterion against a page with no button, which is the case where the verdict has to stay Not verified.'
         type: choice
@@ -277,6 +282,10 @@ jobs:
           # even though the secret exists, which is exactly what run #5 proved.
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           HERMES_ASK_VARIANT: ${{ inputs.ask_variant }}
+          # The turn's model, named as an input so a switch is a dispatch rather than a commit, and
+          # printed by the build on every run with the provider it went through.
+          HERMES_TEST_MODEL: ${{ inputs.turn_model }}
+          HERMES_NVIDIA_MODEL: ${{ inputs.turn_model }}
         run: pwsh -ExecutionPolicy Bypass -File windows-portable\build-on-windows.ps1
 
       # The checks run in every mode, not only build_only: a run that makes the turn has to be able to
