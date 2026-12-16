@@ -159,9 +159,17 @@ jobs:
           $patch = 'build\coder-' + $env:CODER_MILESTONE + '.patch'
           if (-not (Test-Path $patch)) { throw "no patch at $patch, so there is nothing to judge" }
           Write-Host ('== judge: applying ' + $patch)
-          git apply --check $patch
-          if ($LASTEXITCODE -ne 0) { throw "the coder's patch does not apply to the tree it was built against" }
-          git apply $patch
+          # The patch is written by git on this same Windows runner, so it carries LF while the
+          # checkout is CRLF: run 49723763755 failed all six existing files on that alone. This is the
+          # same invocation the build already uses for its own patches.
+          git -c core.autocrlf=false apply --ignore-whitespace --whitespace=nowarn --check $patch
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host '-- autocrlf and the patch head, for the next failure:'
+            git config --get core.autocrlf
+            Get-Content $patch -TotalCount 12
+            throw "the coder's patch does not apply to the tree it was built against"
+          }
+          git -c core.autocrlf=false apply --ignore-whitespace --whitespace=nowarn $patch
           if ($LASTEXITCODE -ne 0) { throw "the coder's patch did not apply" }
           Write-Host '-- files the patch touched:'
           git status --porcelain
