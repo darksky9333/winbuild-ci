@@ -56,11 +56,12 @@ on:
         required: false
         default: ''
       ask_variant:
-        description: 'full only: which page the one real turn is asked to build. no-button asks for the same criterion against a page with no button, which is the case where the verdict has to stay Not verified.'
+        description: 'full only: which page the one real turn is asked to build. no-button asks for the same criterion against a page with no button, which is the case where the verdict has to stay Not verified. memory is its own scenario: one turn states a fact, the app is restarted, and a second turn asks for it back in a session that never held it.'
         type: choice
         options:
           - button
           - no-button
+          - memory
         default: button
       patch_run:
         description: 'judge_artifact only: the run id whose artifact holds the patch to judge. The run record is named run-record-<run id>.'
