@@ -1,34 +1,22 @@
+# The build experiment, one arm per dispatch. The kit is packed as a single file in the packaging
+# fork and unpacked here, so the arm runs the kit exactly as it was pinned rather than whatever the
+# checkout happened to hold: the zip's size and sha256 are checked before anything is unpacked.
+#
+# This workflow proves nothing on its own. It runs the arm, then the kit's own acceptance test, and
+# uploads everything, on failure too.
 name: experiment
-
-# One arm, one experiment, no skills. Deliberately separate from build.yml: the Windows build must not
-# learn anything about measurement work, and this file must never run unless someone asks for it - it
-# has no push, schedule or pull-request trigger, only workflow_dispatch.
-#
-# What it does, and nothing else:
-#   1. checks out the experiment kit from the private packaging fork with the read-only deploy key;
-#   2. runs one build experiment in a clean home, so no skill, plugin or config from any other run is
-#      on the machine while it runs;
-#   3. runs the kit's own acceptance test against what came out;
-#   4. uploads the experiment's output as an artifact.
-#
-# The contract the kit has to meet, and the only thing this workflow assumes about it:
-#   run-build.sh <arm> <out-dir>   builds the arm into <out-dir> and exits non-zero on failure
-#   run-accept.py <out-dir>        the acceptance test; python3 only, no third-party packages
-#   the build's own log must record the model id the endpoint ANSWERED with, not the id we asked for:
-#   NVIDIA remaps it (nvidia/nemotron-3.5-super-vl-120b-a12b came back as
-#   private/nvidia/nemotron-3.5-super-120b-a12b), so a log carrying our request id is a wrong record.
 
 on:
   workflow_dispatch:
     inputs:
       arm:
-        description: 'which arm to build, passed to the kit unchanged'
+        description: 'which arm to build: A (no skills), B (framework), C (framework plus extras)'
         required: true
-        default: 'nvidia-opencode'
+        default: 'A'
       kit_path:
-        description: 'where the kit lives inside the packaging fork'
+        description: 'where the packed kit lives inside the packaging fork'
         required: true
-        default: 'experiments/kit'
+        default: 'experiments'
       kit_ref:
         description: 'which ref of the packaging fork to take the kit from'
         required: true
@@ -56,6 +44,9 @@ jobs:
       XDG_CONFIG_HOME: ${{ runner.temp }}/home/.config
       XDG_DATA_HOME: ${{ runner.temp }}/home/.local/share
       OUT: ${{ runner.temp }}/experiment
+      # The packed kit, pinned: the size and the sha256 of the zip, not of the base64 text.
+      KIT_BYTES: '18979'
+      KIT_SHA256: '7dbd9f90dac79d2181c3337b6b5dca6e85ba6b734d4bbe8681a369a5c01b5bb1'
     steps:
       - name: Check out the kit
         uses: actions/checkout@v4
@@ -91,6 +82,28 @@ jobs:
           found=$(find "$HOME" -maxdepth 4 \( -name '*skill*' -o -name 'opencode.json*' \) 2>/dev/null | head -5)
           if [ -n "$found" ]; then echo "the clean home already holds config: $found"; exit 1; fi
           echo "clean home: no skills, no opencode config"
+
+      - name: Unpack the kit and pin it
+        run: |
+          set -euo pipefail
+          PACKED="kit/$KIT_PATH/experiment-kit.b64"
+          test -f "$PACKED" || { echo "no packed kit at $PACKED"; exit 1; }
+          base64 -d "$PACKED" > "$RUNNER_TEMP/kit.zip"
+          SIZE=$(stat -c %s "$RUNNER_TEMP/kit.zip")
+          SHA=$(sha256sum "$RUNNER_TEMP/kit.zip" | cut -d' ' -f1)
+          echo "kit zip: $SIZE bytes sha256 $SHA"
+          test "$SIZE" = "$KIT_BYTES" || { echo "the kit size changed: $SIZE, pinned $KIT_BYTES"; exit 1; }
+          test "$SHA" = "$KIT_SHA256" || { echo "the kit sha256 changed: $SHA, pinned $KIT_SHA256"; exit 1; }
+          rm -rf "$RUNNER_TEMP/kitunpack"
+          mkdir -p "$RUNNER_TEMP/kitunpack"
+          unzip -q "$RUNNER_TEMP/kit.zip" -d "$RUNNER_TEMP/kitunpack"
+          BRIEF=$(find "$RUNNER_TEMP/kitunpack" -type f -path '*/build/BRIEF.md' | head -1)
+          test -n "$BRIEF" || { echo "the kit holds no build/BRIEF.md"; find "$RUNNER_TEMP/kitunpack" -maxdepth 3 | sort; exit 1; }
+          KIT_DIR=$(dirname "$(dirname "$BRIEF")")
+          test -f "$KIT_DIR/run-accept.py" || { echo "no run-accept.py beside $KIT_DIR"; exit 1; }
+          echo "KIT_DIR=$KIT_DIR" >> "$GITHUB_ENV"
+          echo "kit unpacked at $KIT_DIR with $(find "$KIT_DIR" -type f | wc -l) files"
+          find "$KIT_DIR" -type f | sort
 
       - name: One build experiment
         working-directory: kit
