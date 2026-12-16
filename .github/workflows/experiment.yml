@@ -114,14 +114,21 @@ jobs:
         working-directory: kit
         run: |
           chmod +x "$KIT_PATH/run-build.sh"
-          "$KIT_PATH/run-build.sh" "$ARM" "$OUT" 2>&1 | tee "$OUT/build.log"
-          test "${PIPESTATUS[0]}" -eq 0
+          # Straight to the log, not through a pipe: run 49834603784 hung here for the full 60 minutes
+          # because a process the arm left behind kept the pipe's write end open, so tee never saw EOF
+          # and the step never returned. The acceptance step below never ran.
+          "$KIT_PATH/run-build.sh" "$ARM" "$OUT" > "$OUT/build.log" 2>&1
+          status=$?
+          cat "$OUT/build.log"
+          test "$status" -eq 0
 
       - name: The kit acceptance test
         working-directory: kit
         run: |
-          python3 "$KIT_PATH/run-accept.py" "$OUT" 2>&1 | tee "$OUT/accept.log"
-          test "${PIPESTATUS[0]}" -eq 0
+          python3 "$KIT_PATH/run-accept.py" "$OUT" > "$OUT/accept.log" 2>&1
+          status=$?
+          cat "$OUT/accept.log"
+          test "$status" -eq 0
 
       - name: The model that actually answered
         if: always()
