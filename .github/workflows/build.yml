@@ -39,7 +39,7 @@ on:
         description: 'judge_artifact only: the commit the patch was written against. Required; the judge checks that tree out before applying it.'
         type: string
         required: false
-        default: '33cdb06bb7'
+        default: '33cdb06bb7db6f8bafc551b15f8d30bde71ec9ef'
       probe:
         description: 'number of models the model probe tests, one agentic turn each (0 = off). Needs mode: capture or full.'
         type: string
@@ -188,14 +188,22 @@ jobs:
         run: |
           $base = '${{ inputs.patch_base }}'
           if (-not $base) { throw 'patch_base is required: the commit the patch was written against' }
+          if ($base.Length -lt 40) { Write-Host ('== warning: patch_base is not a full sha: ' + $base) }
           # The judge is newer than the commit being judged, so it is taken from the tree we have now
           # and kept outside the checkout: the base commit does not carry it.
           New-Item -ItemType Directory -Force -Path build | Out-Null
           Copy-Item windows-portable\judge-milestone.py build\judge-milestone.py -Force
-          git fetch --depth=1 origin $base
-          if ($LASTEXITCODE -ne 0) { throw "cannot fetch the base commit $base" }
-          git checkout --detach FETCH_HEAD
-          if ($LASTEXITCODE -ne 0) { throw "cannot check out $base" }
+          # A bare sha is not a ref, and a shortened one is not even a sha: run 49728277197 died on
+          # "couldn't find remote ref 33cdb06bb7". The history that contains the commit is fetched,
+          # and only when that does not produce it is the commit asked for on its own.
+          git fetch --no-tags --depth=200 origin main
+          git checkout --detach $base
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host '-- the base is not in the last 200 commits of main; asking for it directly'
+            git fetch --no-tags --depth=1 origin $base
+            git checkout --detach FETCH_HEAD
+          }
+          if ($LASTEXITCODE -ne 0) { throw "cannot check out the base commit $base" }
           Write-Host ('== judging against ' + (git rev-parse HEAD))
           New-Item -ItemType Directory -Force -Path build\from-run | Out-Null
 
