@@ -144,10 +144,23 @@ jobs:
           New-Item -ItemType Directory -Force -Path build | Out-Null
           $brief = 'windows-portable\coder-briefs\' + $env:CODER_MILESTONE + '.md'
           if (-not (Test-Path $brief)) { throw "no brief at $brief" }
-          python windows-portable\opencode-coder.py . $brief $env:CODER_MODEL ('build\coder-' + $env:CODER_MILESTONE + '.patch')
-          $code = $LASTEXITCODE
-          Write-Host ('coder exit: ' + $code)
-          if ($code -ne 0) { throw "the coder produced no patch (exit $code)" }
+          $patchOut = 'build\coder-' + $env:CODER_MILESTONE + '.patch'
+          # A free model does not always do the work: run 49725837284 spent 614 seconds and changed
+          # nothing at all, and a run that stops there never reaches the judge and scores nothing. The
+          # coder gets a second attempt before the step calls it a failure, and each attempt is named
+          # in the log so a run that needed two says so.
+          $attempt = 0
+          $code = 1
+          while ($attempt -lt 2 -and -not (Test-Path $patchOut)) {
+            $attempt++
+            Write-Host ('== coder attempt ' + $attempt + ' of 2')
+            python windows-portable\opencode-coder.py . $brief $env:CODER_MODEL $patchOut
+            $code = $LASTEXITCODE
+            Write-Host ('coder exit: ' + $code)
+            if (Test-Path $patchOut) { break }
+            Write-Host '-- that attempt wrote no patch'
+          }
+          if (-not (Test-Path $patchOut)) { throw "the coder produced no patch in $attempt attempt(s) (exit $code)" }
 
       # Judging is a measurement, not a gate. The milestone is scored against its own acceptance tests,
       # and the score is recorded whether it is 3/3 or 0/3. The coder's patch is applied here rather
