@@ -147,6 +147,35 @@ jobs:
           Write-Host ('fork origin: ' + (git config --get remote.origin.url))
           Write-Host ('run: ' + $env:GITHUB_RUN_ID + ' attempt ' + $env:GITHUB_RUN_ATTEMPT)
 
+      # TEMPORARY - remove in the run after next. One request to NVIDIA's OpenAI-compatible endpoint,
+      # printing the HTTP status and the raw body and nothing else: no headers, no key, no request
+      # dump. It answers one question - can this free board call a tool at all, or does the turn come
+      # back as plain text - which decides whether the sweep can run on NVIDIA.
+      - name: NVIDIA wire probe (temporary)
+        shell: pwsh
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: |
+          $body = @{
+            model = 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+            stream = $false
+            tool_choice = 'auto'
+            messages = @(@{ role = 'user'; content = 'Read the file probe.txt with the read_file tool. Do not answer in prose.' })
+            tools = @(@{ type = 'function'; function = @{ name = 'read_file'; description = 'Read a file from disk'; parameters = @{ type = 'object'; properties = @{ path = @{ type = 'string' } }; required = @('path') } } })
+          } | ConvertTo-Json -Depth 8 -Compress
+          $status = 0
+          $text = ''
+          try {
+            $resp = Invoke-WebRequest -Method Post -Uri 'https://integrate.api.nvidia.com/v1/chat/completions' -Headers @{ Authorization = ('Bearer ' + $env:NVIDIA_API_KEY); 'Content-Type' = 'application/json' } -Body $body
+            $status = [int]$resp.StatusCode
+            $text = $resp.Content
+          } catch {
+            if ($_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode }
+            try { $text = (New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())).ReadToEnd() } catch { $text = $_.Exception.Message }
+          }
+          Write-Host ('NVIDIA_WIRE_STATUS ' + $status)
+          Write-Host ('NVIDIA_WIRE_BODY ' + $text)
+
       - name: Stage the packaging fork into the tree
         shell: pwsh
         run: |
