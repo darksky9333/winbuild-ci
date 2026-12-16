@@ -105,7 +105,7 @@ jobs:
           BRIEF=$(find "$RUNNER_TEMP/kitunpack" -type f -path '*/build/BRIEF.md' | head -1)
           test -n "$BRIEF" || { echo "the kit holds no build/BRIEF.md"; find "$RUNNER_TEMP/kitunpack" -maxdepth 3 | sort; exit 1; }
           KIT_DIR=$(dirname "$(dirname "$BRIEF")")
-          test -f "$KIT_DIR/run-accept.py" || { echo "no run-accept.py beside $KIT_DIR"; exit 1; }
+          test -f "kit/$KIT_PATH/run-accept.py" || { echo "no run-accept.py in the checkout at kit/$KIT_PATH"; exit 1; }
           echo "KIT_DIR=$KIT_DIR" >> "$GITHUB_ENV"
           echo "kit unpacked at $KIT_DIR with $(find "$KIT_DIR" -type f | wc -l) files"
           find "$KIT_DIR" -type f | sort
