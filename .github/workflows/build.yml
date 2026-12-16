@@ -182,5 +182,6 @@ jobs:
             src/build/assertions.json
             src/build/*.log
             src/build/*.txt
+            src/build-stock/*
           if-no-files-found: warn
           retention-days: 14
