@@ -11,6 +11,7 @@ name: build
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: build
@@ -27,7 +28,18 @@ on:
           - capture
           - full
           - coder
+          - judge_artifact
         default: build_only
+      patch_run:
+        description: 'judge_artifact only: the run id whose artifact holds the patch to judge. The run record is named run-record-<run id>.'
+        type: string
+        required: false
+        default: '49649386476'
+      patch_base:
+        description: 'judge_artifact only: the commit the patch was written against. Required; the judge checks that tree out before applying it.'
+        type: string
+        required: false
+        default: '33cdb06bb7'
       probe:
         description: 'number of models the model probe tests, one agentic turn each (0 = off). Needs mode: capture or full.'
         type: string
@@ -157,6 +169,7 @@ jobs:
             python windows-portable\opencode-coder.py . $brief $env:CODER_MODEL $patchOut
             $code = $LASTEXITCODE
             Write-Host ('coder exit: ' + $code)
+            Set-Content -Path 'build\coder-attempt.txt' -Value ('attempt ' + $attempt + ' of 2') -Encoding utf8
             if (Test-Path $patchOut) { break }
             Write-Host '-- that attempt wrote no patch'
           }
@@ -165,11 +178,55 @@ jobs:
       # Judging is a measurement, not a gate. The milestone is scored against its own acceptance tests,
       # and the score is recorded whether it is 3/3 or 0/3. The coder's patch is applied here rather
       # than assumed: a patch that does not apply is a finding about the build, not a reason to skip.
-      - name: Judge the milestone
-        if: ${{ inputs.mode == 'coder' }}
+      # Judging the patch a run already produced, rather than asking a model to write it again. The
+      # artifact is downloaded from that run with this workflow's own token, and the tree it was
+      # written against is checked out first: a patch judged against a later tree is a different
+      # patch, and a free model regenerating one is a different milestone.
+      - name: Check out the tree the patch was written against
+        if: ${{ inputs.mode == 'judge_artifact' }}
         shell: pwsh
         run: |
-          $patch = 'build\coder-' + $env:CODER_MILESTONE + '.patch'
+          $base = '${{ inputs.patch_base }}'
+          if (-not $base) { throw 'patch_base is required: the commit the patch was written against' }
+          # The judge is newer than the commit being judged, so it is taken from the tree we have now
+          # and kept outside the checkout: the base commit does not carry it.
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          Copy-Item windows-portable\judge-milestone.py build\judge-milestone.py -Force
+          git fetch --depth=1 origin $base
+          if ($LASTEXITCODE -ne 0) { throw "cannot fetch the base commit $base" }
+          git checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw "cannot check out $base" }
+          Write-Host ('== judging against ' + (git rev-parse HEAD))
+          New-Item -ItemType Directory -Force -Path build\from-run | Out-Null
+
+      - name: Take the patch from the run that built it
+        if: ${{ inputs.mode == 'judge_artifact' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: run-record-${{ inputs.patch_run }}
+          run-id: ${{ inputs.patch_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: build\from-run
+
+      - name: Judge the milestone
+        if: ${{ inputs.mode == 'coder' || inputs.mode == 'judge_artifact' }}
+        shell: pwsh
+        run: |
+          if ('${{ inputs.mode }}' -eq 'judge_artifact') {
+            $patch = 'build\from-run\coder-' + $env:CODER_MILESTONE + '.patch'
+            # The artifact keeps whatever prefix the upload step had, so the patch is looked for rather
+            # than assumed to sit at the top of the extracted folder.
+            if (-not (Test-Path $patch)) {
+              $found = Get-ChildItem build\from-run -Recurse -Filter ('coder-' + $env:CODER_MILESTONE + '.patch') -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($found) { $patch = $found.FullName }
+            }
+            Write-Host ('== judging the patch from run ${{ inputs.patch_run }}, at ' + (git rev-parse HEAD))
+            Write-Host ('== patch file: ' + $patch)
+            Get-ChildItem build\from-run -Recurse | Select-Object FullName, Length | Format-Table | Out-String | Write-Host
+          } else {
+            $patch = 'build\coder-' + $env:CODER_MILESTONE + '.patch'
+            if (Test-Path 'build\coder-attempt.txt') { Write-Host ('== the judged patch is the one from ' + (Get-Content 'build\coder-attempt.txt')) }
+          }
           if (-not (Test-Path $patch)) { throw "no patch at $patch, so there is nothing to judge" }
           Write-Host ('== judge: applying ' + $patch)
           # The patch is written by git on this same Windows runner, so it carries LF while the
@@ -187,14 +244,15 @@ jobs:
           Write-Host '-- files the patch touched:'
           git status --porcelain
           $judgeOut = 'build\judge-' + $env:CODER_MILESTONE + '.json'
-          python windows-portable\judge-milestone.py --milestone $env:CODER_MILESTONE --tests-dir windows-portable\python-tests --cwd . --out $judgeOut
+          $judgeScript = if ('${{ inputs.mode }}' -eq 'judge_artifact') { 'build\judge-milestone.py' } else { 'windows-portable\judge-milestone.py' }
+          python $judgeScript --milestone $env:CODER_MILESTONE --tests-dir windows-portable\python-tests --cwd . --out $judgeOut
           $judgeExit = $LASTEXITCODE
           if (Test-Path $judgeOut) { Write-Host '-- the judge record:'; Get-Content $judgeOut | Select-Object -First 60 }
           if ($judgeExit -eq 2) { throw "the judge could not judge $env:CODER_MILESTONE (exit 2)" }
           Write-Host ('== judge exit ' + $judgeExit + '; a red score is the result, not a build failure')
 
       - name: Build, assemble, one real turn, launch
-        if: ${{ inputs.mode != 'coder' }}
+        if: ${{ inputs.mode != 'coder' && inputs.mode != 'judge_artifact' }}
         shell: pwsh
         working-directory: src
         env:
@@ -208,7 +266,7 @@ jobs:
       # The checks run in every mode, not only build_only: a run that makes the turn has to be able to
       # show the layer's own checks passing beside it, or the two proofs can never be seen together.
       - name: Layer unit tests
-        if: ${{ !cancelled() && inputs.mode != 'coder' }}
+        if: ${{ !cancelled() && inputs.mode != 'coder' && inputs.mode != 'judge_artifact' }}
         shell: pwsh
         working-directory: src
         run: pnpm --dir apps/desktop exec vitest run src/shell/run-card src/shell/acp
