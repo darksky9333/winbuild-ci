@@ -135,19 +135,40 @@ jobs:
         shell: pwsh
         run: npm install --global @opencode/cli; opencode --version
 
+      # The coder edits the tree under test, not the packaging fork: it runs inside src, where the
+      # upstream checkout and the staged windows-portable both are. It used to run at the repository
+      # root, which has no apps/desktop in it at all.
       - name: Build the milestone with the OpenCode CLI
         if: ${{ inputs.mode == 'coder' }}
         shell: pwsh
+        working-directory: src
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: |
-          New-Item -ItemType Directory -Force -Path build | Out-Null
+          New-Item -ItemType Directory -Force -Path ..\build | Out-Null
           $brief = 'windows-portable\coder-briefs\' + $env:CODER_MILESTONE + '.md'
           if (-not (Test-Path $brief)) { throw "no brief at $brief" }
-          python windows-portable\opencode-coder.py . $brief $env:CODER_MODEL ('build\coder-' + $env:CODER_MILESTONE + '.patch')
+          python windows-portable\opencode-coder.py . $brief $env:CODER_MODEL ('..\build\coder-' + $env:CODER_MILESTONE + '.patch')
           $code = $LASTEXITCODE
           Write-Host ('coder exit: ' + $code)
           if ($code -ne 0) { throw "the coder produced no patch (exit $code)" }
+
+      # Judging is a measurement, not a gate. The milestone is scored against its own acceptance tests
+      # from the plan and the score is recorded whether it is 3/3 or 0/3; a test the plan names and the
+      # tree does not carry is a failure, not a skip. The patch is applied here rather than assumed.
+      - name: Judge the milestone
+        if: ${{ inputs.mode == 'coder' }}
+        shell: pwsh
+        working-directory: src
+        run: |
+          $patch = '..\build\coder-' + $env:CODER_MILESTONE + '.patch'
+          if (-not (Test-Path $patch)) { throw "no patch at $patch, so there is nothing to judge" }
+          Write-Host ('== judge: applying ' + $patch)
+          git apply --check $patch
+          if ($LASTEXITCODE -ne 0) { throw "the coder's patch does not apply to the tree under test" }
+          git apply $patch
+          if ($LASTEXITCODE -ne 0) { throw "the coder's patch did not apply" }
+          python windows-portable\judge-milestone.py --milestone $env:CODER_MILESTONE --tests-dir windows-portable\python-tests --cwd . --out ('..\build\judge-' + $env:CODER_MILESTONE + '.json')
 
       - name: Build, assemble, one real turn, launch
         if: ${{ inputs.mode != 'coder' }}
@@ -178,6 +199,7 @@ jobs:
           name: run-record-${{ github.run_id }}
           path: |
             build/coder-*.patch
+            build/judge-*.json
             src/build/*.png
             src/build/assertions.json
             src/build/*.log
