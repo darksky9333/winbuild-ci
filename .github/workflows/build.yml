@@ -30,6 +30,13 @@ on:
           - coder
           - judge_artifact
         default: build_only
+      ask_variant:
+        description: 'full only: which page the one real turn is asked to build. no-button asks for the same criterion against a page with no button, which is the case where the verdict has to stay Not verified.'
+        type: choice
+        options:
+          - button
+          - no-button
+        default: button
       patch_run:
         description: 'judge_artifact only: the run id whose artifact holds the patch to judge. The run record is named run-record-<run id>.'
         type: string
@@ -269,6 +276,7 @@ jobs:
           # line the run stops at "neither NVIDIA_API_KEY nor OPENROUTER_API_KEY is set for this step"
           # even though the secret exists, which is exactly what run #5 proved.
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          HERMES_ASK_VARIANT: ${{ inputs.ask_variant }}
         run: pwsh -ExecutionPolicy Bypass -File windows-portable\build-on-windows.ps1
 
       # The checks run in every mode, not only build_only: a run that makes the turn has to be able to
