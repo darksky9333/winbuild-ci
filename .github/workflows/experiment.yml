@@ -49,8 +49,6 @@ jobs:
           ref: ${{ inputs.kit_ref }}
           ssh-key: ${{ secrets.DEPLOY_KEY }}
           path: kit
-          sparse-checkout: |
-            ${{ inputs.kit_path }}
 
       - name: Name the run and the arm
         run: |
@@ -92,7 +90,9 @@ jobs:
         run: |
           set -euo pipefail
           PACKED="kit/$KIT_PATH/experiment-kit.b64"
-          test -f "$PACKED" || { echo "no packed kit at $PACKED"; exit 1; }
+          echo "the checkout holds:"
+          ls -la "kit/$KIT_PATH" || echo "no directory kit/$KIT_PATH"
+          test -f "$PACKED" || { echo "no packed kit at $PACKED"; find kit -maxdepth 2 -type d | sort; exit 1; }
           base64 -d "$PACKED" > "$RUNNER_TEMP/kit.zip"
           SIZE=$(stat -c %s "$RUNNER_TEMP/kit.zip")
           SHA=$(sha256sum "$RUNNER_TEMP/kit.zip" | cut -d' ' -f1)
