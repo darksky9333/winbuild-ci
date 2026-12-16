@@ -31,7 +31,7 @@ on:
           - judge_artifact
         default: build_only
       turn_provider:
-        description: 'full/capture only: which provider the one real turn goes through. Empty keeps the build default (nvidia when its key is present, otherwise openrouter). opencode is OpenCode Zen, whose free ids are the ones the coder has already run tool calls on.'
+        description: 'full/capture only: which provider the one real turn goes through. Empty keeps the build default (nvidia when its key is present, otherwise openrouter). opencode is OpenCode Zen, whose free ids are the ones the coder has already run tool calls on; subq is SubQ Savant at https://api.subq.ai/v1.'
         type: string
         required: false
         default: ''
@@ -78,12 +78,13 @@ on:
         required: false
         default: '0'
       probe_provider:
-        description: 'which provider the probe asks: nvidia, opencode for OpenCode Zen, or openrouter for its :free models.'
+        description: 'which provider the probe asks: nvidia, opencode for OpenCode Zen, openrouter for its :free models, or subq for SubQ Savant.'
         type: choice
         options:
           - nvidia
           - opencode
           - openrouter
+          - subq
         default: nvidia
       coder_model:
         description: 'the model id the OpenCode CLI runs, provider/model, e.g. opencode/deepseek-v4.1-flash-free.'
@@ -342,6 +343,10 @@ jobs:
           HERMES_JUDGE_MODEL: ${{ inputs.judge_model }}
           HERMES_JUDGE_TIMEOUT_SECONDS: ${{ inputs.judge_timeout }}
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          # SubQ Savant, OpenAI-compatible at https://api.subq.ai/v1. Absent until the secret exists,
+          # and a probe asked for subq says exactly that instead of waiting on a timeout.
+          SUBQ_API_KEY: ${{ secrets.SUBQ_API_KEY }}
         run: pwsh -ExecutionPolicy Bypass -File windows-portable\build-on-windows.ps1
 
       # The checks run in every mode, not only build_only: a run that makes the turn has to be able to
