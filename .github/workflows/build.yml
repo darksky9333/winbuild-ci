@@ -30,6 +30,11 @@ on:
           - coder
           - judge_artifact
         default: build_only
+      turn_provider:
+        description: 'full/capture only: which provider the one real turn goes through. Empty keeps the build default (nvidia when its key is present, otherwise openrouter). opencode is OpenCode Zen, whose free ids are the ones the coder has already run tool calls on.'
+        type: string
+        required: false
+        default: ''
       turn_model:
         description: 'full/capture only: the model id the one real turn runs, overriding the build default. Empty keeps the default. The provider and the model are printed in the run log on every run, so a turn that calls no tool is attributable to a model rather than to the app.'
         type: string
@@ -286,6 +291,8 @@ jobs:
           # printed by the build on every run with the provider it went through.
           HERMES_TEST_MODEL: ${{ inputs.turn_model }}
           HERMES_NVIDIA_MODEL: ${{ inputs.turn_model }}
+          HERMES_TURN_PROVIDER: ${{ inputs.turn_provider }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: pwsh -ExecutionPolicy Bypass -File windows-portable\build-on-windows.ps1
 
       # The checks run in every mode, not only build_only: a run that makes the turn has to be able to
