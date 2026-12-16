@@ -1,0 +1,119 @@
+name: experiment
+
+# One arm, one experiment, no skills. Deliberately separate from build.yml: the Windows build must not
+# learn anything about measurement work, and this file must never run unless someone asks for it - it
+# has no push, schedule or pull-request trigger, only workflow_dispatch.
+#
+# What it does, and nothing else:
+#   1. checks out the experiment kit from the private packaging fork with the read-only deploy key;
+#   2. runs one build experiment in a clean home, so no skill, plugin or config from any other run is
+#      on the machine while it runs;
+#   3. runs the kit's own acceptance test against what came out;
+#   4. uploads the experiment's output as an artifact.
+#
+# The contract the kit has to meet, and the only thing this workflow assumes about it:
+#   run-build.sh <arm> <out-dir>   builds the arm into <out-dir> and exits non-zero on failure
+#   run-accept.py <out-dir>        the acceptance test; python3 only, no third-party packages
+#   the build's own log must record the model id the endpoint ANSWERED with, not the id we asked for:
+#   NVIDIA remaps it (nvidia/nemotron-3.5-super-vl-120b-a12b came back as
+#   private/nvidia/nemotron-3.5-super-120b-a12b), so a log carrying our request id is a wrong record.
+
+on:
+  workflow_dispatch:
+    inputs:
+      arm:
+        description: 'which arm to build, passed to the kit unchanged'
+        required: true
+        default: 'nvidia-opencode'
+      kit_path:
+        description: 'where the kit lives inside the packaging fork'
+        required: true
+        default: 'experiments/kit'
+      kit_ref:
+        description: 'which ref of the packaging fork to take the kit from'
+        required: true
+        default: 'main'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: experiment
+  cancel-in-progress: false
+
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # The key stays in the job environment: never echoed, never written to the workspace.
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      ARM: ${{ inputs.arm }}
+      KIT_PATH: ${{ inputs.kit_path }}
+      # A home of its own for this run, so "no skills installed" is a fact about the machine and not a
+      # claim about what happened to be there.
+      HOME: ${{ runner.temp }}/home
+      XDG_CONFIG_HOME: ${{ runner.temp }}/home/.config
+      XDG_DATA_HOME: ${{ runner.temp }}/home/.local/share
+      OUT: ${{ runner.temp }}/experiment
+    steps:
+      - name: Check out the kit
+        uses: actions/checkout@v4
+        with:
+          repository: darksky9333/hermes-windows-portable
+          ref: ${{ inputs.kit_ref }}
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
+          path: kit
+          sparse-checkout: |
+            ${{ inputs.kit_path }}
+
+      - name: Name the run and the arm
+        run: |
+          echo "run: $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT"
+          echo "arm: $ARM"
+          echo "kit: $KIT_PATH at ${{ inputs.kit_ref }}"
+          ls -la "kit/$KIT_PATH"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install the agent harness
+        run: npm i -g opencode-ai@1.19.6
+
+      - name: Prove the home is empty of skills before the build
+        run: |
+          mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$OUT"
+          found=$(find "$HOME" -maxdepth 4 \( -name '*skill*' -o -name 'opencode.json*' \) 2>/dev/null | head -5)
+          if [ -n "$found" ]; then echo "the clean home already holds config: $found"; exit 1; fi
+          echo "clean home: no skills, no opencode config"
+
+      - name: One build experiment
+        working-directory: kit
+        run: |
+          chmod +x "$KIT_PATH/run-build.sh"
+          "$KIT_PATH/run-build.sh" "$ARM" "$OUT" 2>&1 | tee "$OUT/build.log"
+          test "${PIPESTATUS[0]}" -eq 0
+
+      - name: The kit acceptance test
+        working-directory: kit
+        run: |
+          python3 "$KIT_PATH/run-accept.py" "$OUT" 2>&1 | tee "$OUT/accept.log"
+          test "${PIPESTATUS[0]}" -eq 0
+
+      - name: The model that actually answered
+        if: always()
+        run: |
+          echo "the id the endpoint answered with, from the build log:"
+          grep -o '"model"[[:space:]]*:[[:space:]]*"[^"]*"' "$OUT/build.log" | sort -u || echo "no model id in the log - the kit must record it"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: experiment-${{ github.run_id }}
+          path: ${{ runner.temp }}/experiment
+          if-no-files-found: warn
