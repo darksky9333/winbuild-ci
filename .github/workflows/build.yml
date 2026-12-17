@@ -31,7 +31,7 @@ on:
           - judge_artifact
         default: build_only
       turn_provider:
-        description: 'full/capture only: which provider the one real turn goes through. Empty keeps the build default (nvidia when its key is present, otherwise openrouter). opencode is OpenCode Zen, whose free ids are the ones the coder has already run tool calls on; subq is SubQ Savant at https://api.subq.ai/v1.'
+        description: 'full/capture only: which provider the one real turn goes through. Empty keeps the build default (nvidia when its key is present, otherwise openrouter). opencode is OpenCode Zen, whose free ids are the ones the coder has already run tool calls on.'
         type: string
         required: false
         default: ''
@@ -40,28 +40,12 @@ on:
         type: string
         required: false
         default: ''
-      judge_provider:
-        description: 'full/capture only: which provider the judge call goes through, never the turn provider by default. His rule: use a different model as judge than the one that builds, so the judge is not the same failure point as the builder.'
-        type: string
-        required: false
-        default: ''
-      judge_model:
-        description: 'full/capture only: the model id the judge call runs. Empty leaves the host default, which is the turn model.'
-        type: string
-        required: false
-        default: ''
-      judge_timeout:
-        description: 'full/capture only: seconds the judge call is given, separate from the turn. Empty leaves the host budget.'
-        type: string
-        required: false
-        default: ''
       ask_variant:
-        description: 'full only: which page the one real turn is asked to build. no-button asks for the same criterion against a page with no button, which is the case where the verdict has to stay Not verified. memory is its own scenario: one turn states a fact, the app is restarted, and a second turn asks for it back in a session that never held it.'
+        description: 'full only: which page the one real turn is asked to build. no-button asks for the same criterion against a page with no button, which is the case where the verdict has to stay Not verified.'
         type: choice
         options:
           - button
           - no-button
-          - memory
         default: button
       patch_run:
         description: 'judge_artifact only: the run id whose artifact holds the patch to judge. The run record is named run-record-<run id>.'
@@ -79,13 +63,12 @@ on:
         required: false
         default: '0'
       probe_provider:
-        description: 'which provider the probe asks: nvidia, opencode for OpenCode Zen, openrouter for its :free models, or subq for SubQ Savant.'
+        description: 'which provider the probe asks: nvidia, opencode for OpenCode Zen, or openrouter for its :free models.'
         type: choice
         options:
           - nvidia
           - opencode
           - openrouter
-          - subq
         default: nvidia
       coder_model:
         description: 'the model id the OpenCode CLI runs, provider/model, e.g. opencode/deepseek-v4.1-flash-free.'
@@ -163,35 +146,6 @@ jobs:
           Write-Host ('fork HEAD: ' + (git rev-parse HEAD))
           Write-Host ('fork origin: ' + (git config --get remote.origin.url))
           Write-Host ('run: ' + $env:GITHUB_RUN_ID + ' attempt ' + $env:GITHUB_RUN_ATTEMPT)
-
-      # TEMPORARY - remove in the run after next. One request to NVIDIA's OpenAI-compatible endpoint,
-      # printing the HTTP status and the raw body and nothing else: no headers, no key, no request
-      # dump. It answers one question - can this free board call a tool at all, or does the turn come
-      # back as plain text - which decides whether the sweep can run on NVIDIA.
-      - name: NVIDIA wire probe (temporary)
-        shell: pwsh
-        env:
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-        run: |
-          $body = @{
-            model = 'nvidia/nemotron-3.5-super-vl-120b-a12b'
-            stream = $false
-            tool_choice = 'auto'
-            messages = @(@{ role = 'user'; content = 'Read the file probe.txt with the read_file tool. Do not answer in prose.' })
-            tools = @(@{ type = 'function'; function = @{ name = 'read_file'; description = 'Read a file from disk'; parameters = @{ type = 'object'; properties = @{ path = @{ type = 'string' } }; required = @('path') } } })
-          } | ConvertTo-Json -Depth 8 -Compress
-          $status = 0
-          $text = ''
-          try {
-            $resp = Invoke-WebRequest -Method Post -Uri 'https://integrate.api.nvidia.com/v1/chat/completions' -Headers @{ Authorization = ('Bearer ' + $env:NVIDIA_API_KEY); 'Content-Type' = 'application/json' } -Body $body
-            $status = [int]$resp.StatusCode
-            $text = $resp.Content
-          } catch {
-            if ($_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode }
-            try { $text = (New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())).ReadToEnd() } catch { $text = $_.Exception.Message }
-          }
-          Write-Host ('NVIDIA_WIRE_STATUS ' + $status)
-          Write-Host ('NVIDIA_WIRE_BODY ' + $text)
 
       - name: Stage the packaging fork into the tree
         shell: pwsh
@@ -338,16 +292,7 @@ jobs:
           HERMES_TEST_MODEL: ${{ inputs.turn_model }}
           HERMES_NVIDIA_MODEL: ${{ inputs.turn_model }}
           HERMES_TURN_PROVIDER: ${{ inputs.turn_provider }}
-          # The judge's own provider, model and budget. A judge that inherits the turn's model is the
-          # same failure point as the builder, which is the thing his rule rules out.
-          HERMES_JUDGE_PROVIDER: ${{ inputs.judge_provider }}
-          HERMES_JUDGE_MODEL: ${{ inputs.judge_model }}
-          HERMES_JUDGE_TIMEOUT_SECONDS: ${{ inputs.judge_timeout }}
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          # SubQ Savant, OpenAI-compatible at https://api.subq.ai/v1. Absent until the secret exists,
-          # and a probe asked for subq says exactly that instead of waiting on a timeout.
-          SUBQ_API_KEY: ${{ secrets.SUBQ_API_KEY }}
         run: pwsh -ExecutionPolicy Bypass -File windows-portable\build-on-windows.ps1
 
       # The checks run in every mode, not only build_only: a run that makes the turn has to be able to
