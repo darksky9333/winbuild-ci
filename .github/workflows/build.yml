@@ -301,7 +301,7 @@ jobs:
         if: ${{ !cancelled() && inputs.mode != 'coder' && inputs.mode != 'judge_artifact' }}
         shell: pwsh
         working-directory: src
-        run: pnpm --dir apps/desktop exec vitest run src/shell/run-card src/shell/acp
+        run: pnpm --dir apps/desktop exec vitest run src/shell/run-card src/shell/acp src/app/chat/sidebar/ours
 
       # What the run produced, kept: the pictures, the assertion record and the logs. A picture that
       # only exists inside a finished runner is not evidence anyone can check.
